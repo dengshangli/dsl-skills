@@ -1,4 +1,4 @@
 interface:
   display_name: "Figma Overlay Check"
-  short_description: "Overlay Figma on a webpage, find differences, and fix them"
-  default_prompt: "Use $figma-overlay-check to overlay my Figma design on the local webpage, inspect the visible differences, perform one automatic correction pass, and leave the removable overlay active for my feedback."
+  short_description: "Overlay Figma on a screenshot or selected DOM node"
+  default_prompt: "Use $figma-overlay-check on my screenshot or currently selected DOM node, match and export the corresponding Figma module, overlay only that target, perform one automatic correction pass, and leave the removable overlay active for my feedback."

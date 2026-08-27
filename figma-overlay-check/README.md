@@ -4,31 +4,21 @@ English | [中文](./README.zh-CN.md)
 
 ## Overview
 
-Overlay a Figma design on a locally running webpage, inspect visual differences, and perform one automatic correction pass. The AI then waits for the user to point out any remaining issue. After confirmation, click `Delete Overlay` in the bottom-right panel to remove the overlay files and page-entry import.
+Target a webpage module in either of two ways: provide a screenshot, or select a rendered DOM node through Cursor, Codex, browser tooling, or another AI environment. The skill matches the live target to the corresponding Figma Frame, Component, Instance, or Section and overlays only that module.
 
-## What it does
+A DOM selection is used directly and does not require a screenshot. A screenshot is only a locator; it may include a little neighboring content or omit a small edge, and the skill restores the intended boundary from the complete DOM component and complete Figma node.
 
-1. Exports a page-level Figma Frame as a PNG and accounts for Figma's 4096 px export limit.
-2. Aligns the browser viewport and checks the page's total height.
-3. Creates one temporary overlay file that the page loads on refresh, rendered at the exact Figma Frame logical width and imported once by the page.
-4. Locates visual differences with the overlay, image crops, and DOM measurements, then performs one automatic correction pass.
-5. Checks rendered colors against Figma values and supports perceptual ΔE sampling.
-6. Saves every file needed for comparison under `.figma-overlay-check/`; use `Delete Overlay` afterward to delete this directory.
-7. Injects the same bundled control-panel preset every time, including the red `Delete Overlay` button and its confirmed cleanup flow.
+## Workflow
 
-## Delete Overlay workflow
+1. Resolve the current selected DOM node, selector, browser locator, or screenshot input.
+2. For DOM selection, preserve that rendered element as the target. For screenshot input, locate the smallest coherent semantic DOM module containing its landmarks.
+3. For screenshots only, remove neighboring content from an over-cropped locator or recover missing edges from the complete DOM module.
+4. Search Figma metadata and previews for the corresponding complete module node and export that exact node.
+5. Align the Figma module's top-left edge to the live module at its exact Figma logical size.
+6. Inspect the overlay and perform one automatic correction pass.
+7. Leave the overlay active for user review. `Delete Overlay` safely removes the marked import and comparison directory while preserving UI fixes.
 
-After the final visual confirmation:
-
-1. Click the red `Delete Overlay` button at the bottom of the expanded panel.
-2. Confirm `Delete local overlay files and remove the page import? UI fixes will be kept.`
-3. The loopback-only helper validates the cleanup manifest and one-time token.
-4. It removes only the `FIGMA_OVERLAY_START/END` import block.
-5. If the skill added a marked `"use client"` for a Next.js App Router entry, it removes that block too; an existing directive is never removed.
-6. It deletes the exact `.figma-overlay-check/` directory and stops automatically.
-7. The page reloads without the overlay.
-
-The project-root `.gitignore` rule remains for future comparisons, and all UI fidelity fixes remain untouched. If the helper is unavailable, ask the AI to restart the cleanup channel and try the panel action again.
+Ambiguous matches are not silently guessed. If a host does not expose its current DOM selection, the AI asks for a stable selector or screenshot. If a source-selected component has multiple rendered instances, route/browser-instance evidence is used before asking the user to choose.
 
 ## Generated layout
 
@@ -36,80 +26,50 @@ The project-root `.gitignore` rule remains for future comparisons, and all UI fi
 <project-root>/
 ├── .gitignore                              # contains .figma-overlay-check/
 ├── .figma-overlay-check/
-│   ├── .figma-overlay-state.json           # cleanup manifest
+│   ├── .figma-overlay-state.json           # cleanup and module-match evidence
 │   ├── __figma_overlay__.ts                # single overlay source file
-│   ├── design.png                          # exported Figma Frame
-│   └── ...                                 # screenshots, diffs, crops, dependencies
-└── <browser page entry>                    # contains one marked side-effect import
+│   ├── user-module.png                     # original locator screenshot, when available
+│   ├── normalized-target.png               # complete boundary-corrected live module
+│   ├── design.png                          # exact exported Figma module node
+│   └── ...                                 # page screenshots, diffs, and diagnostic crops
+└── <browser page entry>                    # one marked side-effect import
 ```
-
-## Use cases
-
-- Review a page before design acceptance.
-- Find layout, size, spacing, position, typography, or color differences.
-- Re-check visual fidelity after UI fixes.
-- Replace subjective visual inspection with measurable evidence.
 
 ## Requirements
 
-- A web project that runs locally.
-- [Figma MCP](https://developers.figma.com/docs/figma-mcp-server/) for design exports and node geometry.
-- [Playwright MCP](https://github.com/microsoft/playwright-mcp) or equivalent browser automation for page control, screenshots, and DOM measurement.
-- Node.js. The included crop and color-sampling scripts use `pngjs`, installed when needed.
-- Design and page screenshots captured under equivalent viewport conditions.
-
-## Install
-
-The current `skills` CLI requires Node.js `>=22.20.0`.
-
-```bash
-# Install to the user-level shared root ~/.agents/skills/
-npx skills add dengshangli/dsl-skills --global --agent universal --skill figma-overlay-check
-```
+- A locally runnable web project.
+- [Figma MCP](https://developers.figma.com/docs/figma-mcp-server/) for metadata, node context, and export.
+- Browser automation for route/state control, screenshots, and DOM measurements.
+- Node.js for the bundled injection, image, and cleanup helpers.
 
 ## Usage examples
 
-- "Check how well this page matches the Figma design."
-- "Run a pixel-perfect walkthrough against this Figma Frame."
-- "Overlay the mockup on the page and identify the largest visual differences."
-- "Measure whether the spacing and colors match the design."
+- "I attached a screenshot of a pricing module. Find it on the page and compare it with the matching Figma component."
+- "Use the DOM node I selected in Cursor/Codex and overlay its matching Figma component."
+- "Run a Figma overlay on the currently inspected browser element; no screenshot is needed."
+- "This crop includes a little of the next section; remove that part automatically and overlay only the intended module."
+- "The screenshot misses the bottom of the card group. Recover the complete module and run a Figma overlay check."
 
-## Important notes
+## Key guarantees
 
-- Compare one page-level Frame at a time, not an entire Figma canvas.
-- Every generated file—including source, image, screenshots, diffs, dependencies, and manifest—must stay under `<project-root>/.figma-overlay-check/`.
-- The exact `.figma-overlay-check/` rule is added to the project-root `.gitignore` by default; existing equivalent rules are not duplicated.
-- All overlay DOM, styles, controls, and state must stay in one temporary source file.
-- The page entry may contain only one marked side-effect import between `FIGMA_OVERLAY_START/END`, with no inline overlay component or styles.
-- Only when the project declares a `next` dependency and the entry is under its `app/` or `src/app/` directory does the skill treat it as Next.js App Router. Such an entry receives a separately marked `"use client"` only when none existed, and cleanup removes only that marked directive. Non-Next projects and Next.js Pages Router entries never receive it; an existing directive is neither duplicated nor removed.
-- It must provide hidden, opacity, and difference modes plus opacity control, and remain available after refresh.
-- The expanded panel defaults to the bottom-right with a 12 CSS px inset and a width capped at 300 CSS px. It uses compact typography, 32–36 CSS px controls, and internal scrolling when needed.
-- The panel DOM, styling, labels, dragging, collapsed handle, metrics, and deletion UI come from one bundled preset injected into `__figma_overlay__.ts`; the AI must not redesign them for each comparison.
-- `Hide Image` and `Opacity Overlay` share the first two-column row; `Show Image` spans the full second row. The panel remains draggable and viewport-clamped.
-- The expanded panel includes a full-width red `Delete Overlay` button at the bottom. It requires inline second confirmation; the title-bar close button continues to mean collapse only.
-- Browser code never edits the filesystem directly. A bundled short-lived helper listens only on `127.0.0.1`, requires a one-time token, validates the cleanup manifest, removes the marked import, and then deletes the exact `.figma-overlay-check/` directory.
-- If the helper is unavailable or validation fails, the panel reports an error and preserves the overlay. Ask the AI to restart the cleanup channel before trying again.
-- All visible panel text must be English. The title bar must support dragging, and the close button must collapse the panel to a tiny textless browser-edge handle that restores it when clicked without hiding the overlay image.
-- Use `Hide Image`, `Opacity Overlay`, and `Show Image` for the three mode buttons. Keep about 24 CSS px of the fixed collapsed handle visible, with rounded exposed corners and an English accessible label but no visible text or icon. On the right edge, account for the vertical scrollbar and keep at least 16 CSS px unobstructed and clickable to its left.
-- The image width must exactly equal the Figma Frame logical width; body, viewport, parent, exported PNG, `100%`, and `100vw` widths are not substitutes.
-- Find the page canvas by traversing visible application elements from top to bottom and choosing the page-level element whose authored fixed width and rendered width exactly equal the Figma Frame width; a coincidental body or viewport match is invalid.
-- The image's rendered left and top edges must exactly match the target page canvas's left and top edges; do not center it or offset it with margin, padding, or transforms.
-- Before comparison, verify the width and both left/top edge deltas with `getBoundingClientRect()`; each error must be within 0.1 CSS px.
-- Once the overlay works, the AI performs one automatic correction pass before asking the user to review.
-- The AI must implement UI with real components, HTML, and CSS. It must never replace a page or section with a screenshot, Figma export, background image, canvas, or another flattened image; images are allowed only for genuine image assets in the design.
-- The skill does not calculate or report a full-page pixel-difference percentage. The AI does not automatically repeat corrections; remaining changes are driven by user feedback.
-- Run numeric color checks when exact color verification is useful.
-- Dynamic content, animations, web fonts, viewport size, device pixel ratio, and color profiles can create false differences.
-- Normal use of this skill includes UI fixes; skip source edits only when the user explicitly requests review-only or report-only output.
-- After the agent finishes overlay-guided UI fixes, it must explicitly prompt the user to click the panel's `Delete Overlay` button after final visual confirmation and confirm the destructive action.
-- The panel deletion removes the marked page import and then deletes `.figma-overlay-check/` with every generated file inside it.
-- `.figma-overlay-check/.figma-overlay-state.json` records the import and generated artifacts for safe panel deletion.
-- The panel deletion leaves the `.gitignore` rule in place for future comparisons.
-- Comparison-only code is not committed by default; commit it only when the user explicitly requests that.
+- One rendered target is compared at a time.
+- Screenshot locators and DOM selections from Cursor, Codex, browser tools, and other AI hosts are supported.
+- A selected DOM element is authoritative and is converted to a refresh-safe selector plus structural fingerprint.
+- The complete DOM element and complete Figma node define the final boundary.
+- Small over- and under-crops are corrected from real structure, never generatively invented.
+- Overlay size comes from Figma logical dimensions; implementation size drift remains visible.
+- Ordinary UI stays as real components, HTML, and CSS—never flattened screenshots.
+- All comparison files remain isolated under `.figma-overlay-check/`.
+- The removable overlay panel provides `Hide Image`, `Opacity Overlay`, `Show Image`, geometry metrics, dragging, collapse/restore, and confirmed cleanup.
+- One automatic correction pass is followed by user-directed review; no pixel-difference percentage is reported.
 
-## Full instructions
+## Install
 
-See [SKILL.md](./SKILL.md) for the single-temporary-file workflow, pass criteria, scripts, and in-panel deletion contract.
+```bash
+npx skills add dengshangli/dsl-skills --global --agent universal --skill figma-overlay-check
+```
+
+See [SKILL.md](./SKILL.md) for the complete matching, boundary recovery, overlay, verification, and cleanup contract.
 
 ## License
 

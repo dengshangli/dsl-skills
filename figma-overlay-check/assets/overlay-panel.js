@@ -236,7 +236,7 @@ function mountFigmaOverlayPanel(options) {
         <div class="label-row"><span>Opacity</span><span class="value opacity-value"></span></div>
         <input class="range" type="range" min="0" max="1" step="0.01" aria-label="Overlay opacity">
         <dl class="metrics">
-          <div class="metric"><dt>Canvas</dt><dd data-metric="canvas">—</dd></div>
+          <div class="metric"><dt>Target</dt><dd data-metric="canvas">—</dd></div>
           <div class="metric"><dt>Width Δ</dt><dd data-metric="width">—</dd></div>
           <div class="metric"><dt>Left Δ</dt><dd data-metric="left">—</dd></div>
           <div class="metric"><dt>Top Δ</dt><dd data-metric="top">—</dd></div>
@@ -270,7 +270,7 @@ function mountFigmaOverlayPanel(options) {
   const confirmDeleteButton = shadow.querySelector('.confirm-delete');
   const status = shadow.querySelector('.status');
 
-  title.textContent = `Figma Overlay ${frameWidth}×${frameHeight}`;
+  title.textContent = `${options.overlayTitle || 'Figma Module'} ${frameWidth}×${frameHeight}`;
   range.value = String(Math.min(1, Math.max(0, opacity)));
 
   function showStatus(message, isError = false) {
