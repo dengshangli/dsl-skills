@@ -7,7 +7,7 @@ description: Overlay a matching Figma design on a local webpage target. Use a DO
 
 Choose the target automatically: use an explicit **AI/tool-selected DOM node** first, otherwise use a **screenshot locator**, and default to the **whole page** when the user supplied neither. A selected rendered DOM node is authoritative. A screenshot helps find a module but does not define its final boundary. Whole-page mode matches the complete rendered page to a page-level Figma Frame.
 
-Keep every comparison-only file under `<project-root>/.figma-overlay-check/`. Add one marked side-effect import to the browser entry. Leave the overlay active until the user confirms the panel's `Delete Overlay` action.
+Keep every comparison-only file under `<project-root>/.figma-overlay-check/`. Add one marked side-effect import to the browser entry. Leave the overlay active until the user explicitly asks the AI in conversation to delete or remove it.
 
 ## Required outcome
 
@@ -23,7 +23,8 @@ Keep every comparison-only file under `<project-root>/.figma-overlay-check/`. Ad
 - Create exactly one temporary overlay source file and one exported Figma design image.
 - Put all generated source, screenshots, crops, diffs, dependencies, and manifest files inside `.figma-overlay-check/`.
 - Add the exact `.figma-overlay-check/` rule to the project-root `.gitignore` idempotently.
-- Keep the existing removable, draggable, collapsible overlay panel and authenticated cleanup flow.
+- Keep the draggable, collapsible overlay panel focused on comparison controls; do not expose a delete action in the page UI.
+- Let the user switch repeatedly to a newly selected DOM node, screenshot, or explicit whole-page target without deleting the active overlay between targets.
 - Do not commit comparison-only files unless explicitly requested.
 
 ## Workflow
@@ -35,7 +36,7 @@ Task Progress:
 - [ ] Step 3: Match and export the complete Figma target node
 - [ ] Step 4: Install and geometrically verify the target overlay
 - [ ] Step 5: Run one automatic correction pass and verify it
-- [ ] Step 6: Record cleanup state and leave the overlay active
+- [ ] Step 6: Record deletion state and leave the overlay active
 ```
 
 ## Step 1: Resolve the target input
@@ -45,6 +46,8 @@ Choose exactly one input mode with this precedence:
 1. An explicitly supplied DOM selection, locator, or selector.
 2. A supplied screenshot.
 3. `full-page` when the user supplied neither.
+
+Before applying that precedence, inspect `.figma-overlay-check/.figma-overlay-state.json`. If a valid active session exists and the user supplied no **new** target, continue the current target; do not reinterpret the absence of new input as a switch to `full-page`. Enter `full-page` by default only on the initial invocation with no active session, or when the user explicitly asks to switch to the whole page.
 
 If the user explicitly refers to a selected node but the host does not expose it, ask for a selector or screenshot. That is a failed DOM-selection input, not permission to silently switch to whole-page mode.
 
@@ -147,7 +150,7 @@ Create exactly one temporary source file:
 <project>/.figma-overlay-check/__figma_overlay__.ts
 ```
 
-Keep the route guard, target selector, target verification, overlay image, geometry updates, cleanup configuration, and listeners in this file. Load `design.png` through the framework's supported asset mechanism; if necessary, embed it in this temporary file. Do not put it under `src/` or `public/`.
+Keep the route guard, target selector, target verification, overlay image, geometry updates, and listeners in this file. Load `design.png` through the framework's supported asset mechanism; if necessary, embed it in this temporary file. Do not put it under `src/` or `public/`.
 
 Inject the bundled panel and page-entry import:
 
@@ -183,8 +186,6 @@ mountFigmaOverlayPanel({
   overlayImage,
   initialMode: 'opacity',
   initialOpacity: 0.5,
-  cleanupEndpoint,
-  cleanupToken,
   getGeometry: () => ({
     canvas: targetLabel,
     widthDelta,
@@ -194,7 +195,7 @@ mountFigmaOverlayPanel({
 });
 ```
 
-Use the bundled panel unchanged per task. It provides `Hide Image`, `Opacity Overlay`, `Show Image`, opacity control, geometry metrics, dragging, collapse/restore, and two-step `Delete Overlay`. Keep it fixed at the bottom-right with a 12 CSS px inset and width no greater than 300 CSS px.
+Use the bundled panel unchanged per task. It provides `Hide Image`, `Opacity Overlay`, `Show Image`, opacity control, geometry metrics, dragging, and collapse/restore. It intentionally contains no delete control. Keep it fixed at the bottom-right with a 12 CSS px inset and width no greater than 300 CSS px.
 
 ### Geometry verification
 
@@ -220,20 +221,59 @@ Before visual comparison, numerically verify:
 
 `overlayWidth` and `overlayHeight` must equal the Figma node's logical size within 0.1 CSS px. `leftDelta` and `topDelta` must each be within 0.1 CSS px. Target size differences are design discrepancies to inspect, not permission to scale the overlay.
 
-The panel preset owns all panel DOM, styles, labels, mode handling, dragging, collapse handle, metric formatting, confirmation, and cleanup requests. Do not recreate or restyle it in the temporary file.
+The panel preset owns all panel DOM, styles, labels, mode handling, dragging, collapse handle, and metric formatting. Do not recreate or restyle it in the temporary file.
 
-## Cleanup helper
+## Hot-switch an active target
 
-After the v4 manifest exists, start the bundled loopback helper with a cryptographically random token of at least 32 characters:
+When a valid v4 manifest already exists and the user selects or supplies a different target, treat the request as `switch-target`. Do not delete the active overlay, do not create a second overlay session, and do not discard completed UI fixes.
+
+The user interaction is simply:
+
+1. select another DOM node or provide another screenshot; or explicitly request the whole page;
+2. ask the AI to switch/continue the overlay on that target;
+3. wait for one full page reload showing the new overlay.
+
+The page panel cannot perform Figma matching by itself. Do not add a fake `Switch Target` button that implies it can call Figma MCP without the AI.
+
+### Switch transaction
+
+Keep the current overlay visible until the new live target and Figma node have both been matched with sufficient confidence. Then switch as one recoverable transaction:
+
+1. Validate the existing manifest, canonical project root, current marked import, current source/image paths, and `switchState`. If `switchState` is already `switching`, recover or roll back that interrupted transaction before accepting another target.
+2. Set `switchState` to `switching` before changing current files. The deletion command must reject the request while this state is active.
+3. Stage the next exported design, next page-specific source body/configuration, next normalized target, and rollback copies under a revision-specific directory such as `.figma-overlay-check/.switch-<next-revision>/`. Transient staging files are allowed only during the transaction and must never be imported by application code. Keep the bundled panel preset block unchanged; it is not target-specific.
+4. Reuse the existing marked page import when the browser entry is unchanged. When the new target uses a different browser entry, run:
 
 ```bash
-node <skill>/scripts/cleanup-server.mjs \
+node <skill>/scripts/switch-page-entry.mjs \
   --project-root=<absolute-project-root> \
-  --token=<random-token> \
-  --port=0
+  --manifest=<project>/.figma-overlay-check/.figma-overlay-state.json \
+  --entry=<absolute-new-browser-entry> \
+  --imported-path=<new-entry-relative-overlay-module-path>
 ```
 
-Keep the endpoint and token only in the comparison source; never put them in application source, screenshots, the manifest, or the final response. The helper listens only on `127.0.0.1`, validates the v4 manifest and marked entry changes, removes only those marked changes and the exact `.figma-overlay-check/` directory, preserves `.gitignore` and UI fixes, and stops after successful cleanup.
+This script validates the current manifest, injects the new entry, removes only the old recorded import and skill-added `"use client"` block, preserves pre-existing directives, updates the manifest's entry fields, and rolls both entries back if migration fails. It is also idempotent when the entry is unchanged.
+
+5. Atomically replace `design.png` and the page-specific portion of `__figma_overlay__.ts` from staging while preserving its injected panel preset block. Keep the same canonical filenames so the single import remains valid. Replace current diagnostic artifacts rather than mixing them with the previous target's artifacts.
+6. Write the complete new manifest last. Increment `sessionRevision` by exactly one, increment `switchCount`, replace all target/Figma/evidence/artifact fields, and set `switchState` to `ready`. Keep the same `sessionId` for the whole multi-target review session.
+7. Perform a **full browser reload**. Do not rely on HMR: the old overlay root and idempotency guards may otherwise retain the previous target in memory.
+8. Verify that exactly one overlay root and one panel exist, the new selector/fingerprint resolves, the design image is the new Figma node, and geometry deltas meet the normal thresholds. Remove the switch staging directory after verification.
+9. If any step before the ready manifest or verification fails, restore the previous source, design, entry markers, and manifest from staging; reload and confirm the previous overlay still works. Never leave `switchState: switching` without reporting the recovery needed.
+
+At stable state there must still be exactly one temporary overlay source, one current design image, one manifest, one marked entry import, one panel, and one active target. Old comparison rasters are replaced; prior application UI fixes remain.
+
+Run the normal single automatic correction pass for every successfully switched target, then wait for the next user-selected target. Deletion is an end-of-session conversation command, not a panel action.
+
+## Delete by conversation command
+
+Only delete an overlay after the user explicitly tells the AI in conversation to delete or remove it, for example “删除叠图”, “移除叠图”, or “remove the overlay”. That instruction authorizes the AI to run:
+
+```bash
+node <skill>/scripts/delete-overlay.mjs \
+  --project-root=<absolute-project-root>
+```
+
+Do not infer deletion from target switching, review completion, or an unrelated cleanup request. The command validates the canonical project root, latest v4 manifest, generated paths, current marked import, and any skill-added `"use client"` directive. It rejects deletion while `switchState` is not `ready`, removes only those marked entry changes and the exact `.figma-overlay-check/` directory, and preserves `.gitignore`, pre-existing directives, and all UI fixes. Report what it removed after success. Never start an HTTP cleanup server or expose cleanup credentials in the page.
 
 ## Step 5: Compare and correct
 
@@ -257,11 +297,15 @@ Only skip edits when the user explicitly requests review-only/report-only behavi
 
 ## Step 6: Manifest and handoff
 
-Create `.figma-overlay-check/.figma-overlay-state.json` using cleanup manifest version 4. Preserve the cleanup helper's required fields and add module evidence fields:
+Create `.figma-overlay-check/.figma-overlay-state.json` using manifest version 4, including the fields required by the deletion command and module evidence:
 
 ```json
 {
   "version": 4,
+  "sessionId": "random-session-id",
+  "sessionRevision": 1,
+  "switchCount": 0,
+  "switchState": "ready",
   "projectRoot": "/absolute/project",
   "overlayDirectory": "/absolute/project/.figma-overlay-check",
   "pageUrl": "http://localhost:3000/page",
@@ -283,7 +327,7 @@ Create `.figma-overlay-check/.figma-overlay-state.json` using cleanup manifest v
     "endMarker": "FIGMA_OVERLAY_END"
   },
   "useClientDirective": null,
-  "panelCleanupEnabled": true,
+  "cleanupMode": "ai-command",
   "artifactPaths": [
     "/absolute/project/.figma-overlay-check/normalized-target.png",
     "/absolute/project/.figma-overlay-check/page.png",
@@ -292,18 +336,19 @@ Create `.figma-overlay-check/.figma-overlay-state.json` using cleanup manifest v
 }
 ```
 
-All generated paths must resolve inside the canonical overlay directory. Include `user-module.png` in `artifactPaths` only in screenshot mode. `entryImport` must describe exactly one marked side-effect import. Copy `useClientDirective` exactly from `inject-page-entry.mjs`. Read and validate any existing manifest before replacement.
+All generated paths must resolve inside the canonical overlay directory. Include `user-module.png` in `artifactPaths` only in screenshot mode. `entryImport` must describe exactly one marked side-effect import. Copy `useClientDirective` exactly from the entry injector or switch script. On initial creation use revision `1`, switch count `0`, and state `ready`; on each committed target switch increment revision and switch count once. Read and validate any existing manifest before replacement.
 
-Before handoff, verify panel modes, opacity, metrics, dragging, collapse/restore, and two-step cleanup UI. Confirm the target selector still identifies the same target. In module modes, confirm no outside page region is covered; in full-page mode, confirm the overlay covers exactly the page canvas.
+Before handoff, verify panel modes, opacity, metrics, dragging, collapse/restore, and the absence of any delete control. Confirm the target selector still identifies the same target. In module modes, confirm no outside page region is covered; in full-page mode, confirm the overlay covers exactly the page canvas.
 
 At handoff, report:
 
 - the input mode, matched live target, and Figma node;
 - whether and how screenshot boundaries were corrected;
 - the UI fixes made and any remaining uncertainty;
+- the current session revision and whether this target was hot-switched;
 - that `.figma-overlay-check/` and the marked page-entry import remain active.
 
-Ask the user to point out any remaining issue. After final visual confirmation, explicitly ask them to click `Delete Overlay`; it removes the marked import and `.figma-overlay-check/` while preserving UI fixes.
+Ask the user to point out any remaining issue. Tell them they can say “删除叠图” (or an equivalent explicit instruction) when finished; the AI will then remove the marked import and `.figma-overlay-check/` while preserving UI fixes.
 
 ## Frequent failure modes
 
@@ -316,6 +361,9 @@ Ask the user to point out any remaining issue. After final visual confirmation, 
 | Source-selected component renders more than once | Source location is not an instance identity | Use the inspected browser instance or ask which route/instance is intended |
 | No screenshot or selected target was supplied | No module target was requested | Enter full-page mode automatically |
 | Whole-page match selects an inner content column | Page canvas ownership was inferred from width alone | Use the application/page root that owns all sections and background |
+| New target appears only after a second refresh | HMR retained the old idempotent overlay root | Always perform one full reload after committing a switch |
+| Deletion reports that switching is in progress | Manifest is intentionally protected or a switch was interrupted | Finish or roll back the staged switch, set the ready manifest, then retry |
+| Switching to another route leaves an old import | Entry migration was skipped | Use `switch-page-entry.mjs` and verify both entries before reloading |
 | Two repeated cards look identical | Candidate is ambiguous | Use text, parent hierarchy, route/state, and Figma ancestry; ask if still tied |
 | Overlay fits only after scaling | Viewport/state mismatch or real size drift | Reproduce design context; never scale to hide the discrepancy |
 | Text ghosts drift line by line | Browser line-height differs | Set measured line-height explicitly |
@@ -333,7 +381,10 @@ Ask the user to point out any remaining issue. After final visual confirmation, 
 - Render at exact Figma logical size and align exact top-left edges; never stretch, center, or fit-to-target.
 - Verify overlay size and edge deltas numerically before comparison.
 - Keep every comparison artifact under `.figma-overlay-check/` and keep exactly one temporary source file.
-- Use the bundled injectors, panel preset, v4 manifest, and cleanup helper.
+- Use the bundled injectors, panel preset, v4 manifest, and conversation-driven deletion command.
+- Detect an active session and hot-switch new targets transactionally; never delete between targets.
+- Keep one `sessionId`, increment `sessionRevision`/`switchCount` once per successful switch, and allow deletion only in `switchState: ready`.
+- Reuse the current entry import when possible and use `scripts/switch-page-entry.mjs` when the browser entry changes.
 - Complete one correction pass, visually verify it, and return control to the user.
 - Never flatten ordinary UI or reference comparison artifacts from application code.
-- Keep the overlay active at handoff and explicitly direct the user to `Delete Overlay` after final confirmation.
+- Keep the overlay active at handoff; delete it only after an explicit user instruction in the AI conversation.

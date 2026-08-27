@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const injectScript = path.join(scriptDirectory, 'inject-page-entry.mjs');
-const cleanupScript = path.join(scriptDirectory, 'cleanup-server.mjs');
+const deleteScript = path.join(scriptDirectory, 'delete-overlay.mjs');
 
 await runScenario(false);
 await runScenario(true);
@@ -93,29 +92,14 @@ async function runScenario(hasExistingUseClient) {
       temporarySourcePath: overlaySourcePath,
       entryImport: injectionResult.entryImport,
       useClientDirective: injectionResult.useClientDirective,
-      panelCleanupEnabled: true,
+      cleanupMode: 'ai-command',
       artifactPaths: [],
     }, null, 2));
 
-    const token = crypto.randomBytes(32).toString('hex');
-    const helper = spawn(
-      process.execPath,
-      [cleanupScript, `--project-root=${projectRoot}`, `--token=${token}`, '--port=0'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    const endpoint = await readEndpoint(helper);
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ confirm: 'DELETE_FIGMA_OVERLAY' }),
-    });
-    const result = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(result));
+    const deletion = spawnSync(process.execPath, [deleteScript, `--project-root=${projectRoot}`], { encoding: 'utf8' });
+    assert.equal(deletion.status, 0, deletion.stderr);
+    const result = JSON.parse(deletion.stdout);
     assert.equal(result.ok, true);
-    await waitForExit(helper);
 
     assert.equal(fs.existsSync(overlayDirectory), false);
     assert.equal(fs.readFileSync(path.join(projectRoot, '.gitignore'), 'utf8'), '.figma-overlay-check/\n');
@@ -165,37 +149,4 @@ async function runNonAppRouterScenario({ name, packageJson, entryRelativePath })
 
 function count(value, pattern) {
   return value.match(pattern)?.length || 0;
-}
-
-function readEndpoint(child) {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-      const newline = stdout.indexOf('\n');
-      if (newline === -1) return;
-      try {
-        resolve(JSON.parse(stdout.slice(0, newline)).endpoint);
-      } catch (error) {
-        reject(error);
-      }
-    });
-    child.once('exit', (code) => {
-      if (code !== 0) reject(new Error(`cleanup helper exited ${code}: ${stderr}`));
-    });
-  });
-}
-
-function waitForExit(child) {
-  return new Promise((resolve, reject) => {
-    if (child.exitCode !== null) {
-      child.exitCode === 0 ? resolve() : reject(new Error(`cleanup helper exited ${child.exitCode}`));
-      return;
-    }
-    child.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`cleanup helper exited ${code}`)));
-  });
 }

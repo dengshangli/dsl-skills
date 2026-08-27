@@ -34,7 +34,6 @@ function mountFigmaOverlayPanel(options) {
       *, *::before, *::after { box-sizing: border-box; }
       button, input { font: inherit; }
       button { cursor: pointer; }
-      button:disabled { cursor: not-allowed; opacity: .58; }
       [hidden] { display: none !important; }
       .panel {
         position: fixed;
@@ -154,60 +153,6 @@ function mountFigmaOverlayPanel(options) {
       }
       .metric dt, .metric dd { margin: 0; }
       .metric dt { color: #d3d3d7; }
-      .separator {
-        height: 1px;
-        margin: 2px 0 4px;
-        background: #3a3b3f;
-      }
-      .delete {
-        width: 100%;
-        height: 36px;
-        padding: 0 12px;
-        color: #fff;
-        background: #e5252a;
-        border: 1px solid #f04b50;
-        border-radius: 9px;
-        font-size: 14px;
-        font-weight: 700;
-      }
-      .delete:hover { background: #f02a30; }
-      .confirm {
-        display: grid;
-        gap: 8px;
-        padding: 10px;
-        background: #292a2e;
-        border: 1px solid #4d4e53;
-        border-radius: 9px;
-      }
-      .confirm-message, .status {
-        margin: 0;
-        color: #e8e8eb;
-        font-size: 12px;
-        line-height: 1.4;
-      }
-      .status.error { color: #ff9ea2; }
-      .confirm-actions {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-      }
-      .cancel, .confirm-delete {
-        height: 34px;
-        padding: 0 8px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 650;
-      }
-      .cancel {
-        color: #f5f5f7;
-        background: #35363b;
-        border: 1px solid #57585e;
-      }
-      .confirm-delete {
-        color: #fff;
-        background: #e5252a;
-        border: 1px solid #f04b50;
-      }
       .edge-handle {
         position: fixed;
         height: 44px;
@@ -219,7 +164,7 @@ function mountFigmaOverlayPanel(options) {
       }
       .edge-handle:hover { background: #303137; }
       @media (prefers-reduced-motion: no-preference) {
-        .mode, .collapse, .delete, .edge-handle { transition: background-color 120ms ease, border-color 120ms ease; }
+        .mode, .collapse, .edge-handle { transition: background-color 120ms ease, border-color 120ms ease; }
       }
     </style>
     <section class="panel" role="dialog" aria-label="Figma overlay controls">
@@ -241,16 +186,6 @@ function mountFigmaOverlayPanel(options) {
           <div class="metric"><dt>Left Δ</dt><dd data-metric="left">—</dd></div>
           <div class="metric"><dt>Top Δ</dt><dd data-metric="top">—</dd></div>
         </dl>
-        <div class="separator"></div>
-        <button class="delete" type="button">Delete Overlay</button>
-        <div class="confirm" hidden>
-          <p class="confirm-message">Delete local overlay files and remove the page import? UI fixes will be kept.</p>
-          <div class="confirm-actions">
-            <button class="cancel" type="button">Cancel</button>
-            <button class="confirm-delete" type="button">Delete Overlay</button>
-          </div>
-        </div>
-        <p class="status" role="status" aria-live="polite" hidden></p>
       </div>
     </section>
     <button class="edge-handle" type="button" aria-label="Expand overlay panel" title="Expand overlay panel" hidden></button>
@@ -264,20 +199,9 @@ function mountFigmaOverlayPanel(options) {
   const range = shadow.querySelector('.range');
   const opacityValue = shadow.querySelector('.opacity-value');
   const modeButtons = [...shadow.querySelectorAll('[data-mode]')];
-  const deleteButton = shadow.querySelector('.delete');
-  const confirmation = shadow.querySelector('.confirm');
-  const cancelButton = shadow.querySelector('.cancel');
-  const confirmDeleteButton = shadow.querySelector('.confirm-delete');
-  const status = shadow.querySelector('.status');
 
   title.textContent = `${options.overlayTitle || 'Figma Module'} ${frameWidth}×${frameHeight}`;
   range.value = String(Math.min(1, Math.max(0, opacity)));
-
-  function showStatus(message, isError = false) {
-    status.textContent = message;
-    status.classList.toggle('error', isError);
-    status.hidden = !message;
-  }
 
   function applyMode(nextMode) {
     mode = ['hidden', 'opacity', 'difference'].includes(nextMode) ? nextMode : 'opacity';
@@ -371,48 +295,6 @@ function mountFigmaOverlayPanel(options) {
   }
   header.addEventListener('pointerup', endDrag);
   header.addEventListener('pointercancel', endDrag);
-
-  deleteButton.addEventListener('click', () => {
-    showStatus('');
-    deleteButton.hidden = true;
-    confirmation.hidden = false;
-  });
-
-  cancelButton.addEventListener('click', () => {
-    confirmation.hidden = true;
-    deleteButton.hidden = false;
-    showStatus('');
-  });
-
-  confirmDeleteButton.addEventListener('click', async () => {
-    if (!options.cleanupEndpoint || !options.cleanupToken) {
-      showStatus('Cleanup unavailable. Ask AI to restart cleanup.', true);
-      return;
-    }
-    cancelButton.disabled = true;
-    confirmDeleteButton.disabled = true;
-    confirmDeleteButton.textContent = 'Deleting…';
-    showStatus('Deleting…');
-    try {
-      const response = await fetch(options.cleanupEndpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${options.cleanupToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ confirm: 'DELETE_FIGMA_OVERLAY' }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(result.error || `Cleanup failed (${response.status})`);
-      showStatus('Overlay deleted. Reloading…');
-      window.setTimeout(() => window.location.reload(), 120);
-    } catch (error) {
-      showStatus(error instanceof Error ? error.message : String(error), true);
-      cancelButton.disabled = false;
-      confirmDeleteButton.disabled = false;
-      confirmDeleteButton.textContent = 'Delete Overlay';
-    }
-  });
 
   window.addEventListener('resize', clampPanel);
   const metricTimer = window.setInterval(updateMetrics, 250);
