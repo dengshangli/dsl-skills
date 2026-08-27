@@ -105,8 +105,6 @@ The browser panel remains fixed near the bottom-right and can be dragged or coll
 | `Opacity` | Adjust the overlay strength. |
 | Geometry metrics | Show the target plus width, left, and top deltas. |
 
-The panel intentionally has no `Delete Overlay` button. Switching and deletion require AI work—such as matching Figma nodes and validating project files—so the user controls them through the AI conversation.
-
 ## Conversational controls
 
 Users speak to the AI naturally; they do not run the bundled scripts themselves.
@@ -221,7 +219,6 @@ Ask: “Check this implementation against Figma.” If no screenshot or DOM targ
 - Overlay geometry is verified numerically before visual comparison.
 - Ambiguous DOM or Figma matches are reported instead of silently guessed.
 - Ordinary UI is never flattened into screenshots, canvas, video, or image-only replacements.
-- The panel contains comparison controls only and exposes no browser-triggered deletion path.
 - Target switches preserve the previous overlay until the replacement is ready.
 - Deletion requires an explicit conversational instruction and preserves application fixes.
 
