@@ -1,23 +1,23 @@
 ---
 name: figma-overlay-check
-description: Target a webpage module from either a user screenshot or a DOM node selected in Cursor, Codex, browser tooling, or another AI environment; match it to the corresponding Figma node, overlay only that module, and perform one visual correction pass. For screenshot input, restore slightly over- or under-cropped boundaries. Use for module-level design QA, pixel-perfect review, "overlay comparison", "design diff", "还原度", or "叠图比对" requests. Requires a locally runnable web project, Figma MCP, and browser automation.
+description: Overlay a matching Figma design on a local webpage target. Use a DOM node selected in Cursor, Codex, browser tooling, or another AI environment when supplied; otherwise locate a module from a user screenshot, correcting small crop errors; when neither is supplied, default to whole-page comparison. Use for design QA, pixel-perfect review, "overlay comparison", "design diff", "还原度", or "叠图比对" requests. Requires a locally runnable web project, Figma MCP, and browser automation.
 ---
 
-# Figma Module Overlay Check
+# Figma Target Overlay Check
 
-Start from either a **screenshot locator** or an **AI/tool-selected DOM node**. A screenshot helps find the intended module but does not define its final boundary. A selected rendered DOM node is authoritative and skips screenshot-based page discovery. In both modes, match the live target to the complete corresponding Figma node and overlay only that node.
+Choose the target automatically: use an explicit **AI/tool-selected DOM node** first, otherwise use a **screenshot locator**, and default to the **whole page** when the user supplied neither. A selected rendered DOM node is authoritative. A screenshot helps find a module but does not define its final boundary. Whole-page mode matches the complete rendered page to a page-level Figma Frame.
 
 Keep every comparison-only file under `<project-root>/.figma-overlay-check/`. Add one marked side-effect import to the browser entry. Leave the overlay active until the user confirms the panel's `Delete Overlay` action.
 
 ## Required outcome
 
-- Accept either a user-provided module screenshot or the current DOM selection exposed by Cursor, Codex, browser tooling, or another AI host.
+- Accept a user-provided module screenshot or the current DOM selection exposed by Cursor, Codex, browser tooling, or another AI host; default to whole-page comparison when neither was supplied.
 - Use an available selected element handle, browser locator, CSS selector, inspected-element reference, or source-linked DOM selection directly; do not require a screenshot in DOM-selection mode.
 - For screenshot input, automatically locate the module and identify one stable DOM element that owns the complete module.
-- Automatically locate the corresponding Figma Frame, Component, Instance, or Section and export that exact node as PNG.
+- Automatically locate the corresponding Figma Frame, Component, Instance, or Section and export that exact node as PNG. In whole-page mode, use the complete page-level Frame.
 - Correct small boundary mistakes: discard neighboring page content from an over-cropped screenshot and restore omitted module edges from the complete DOM/Figma nodes.
-- Overlay only the matched Figma module, at its logical Figma size, with its top-left edge aligned to the live module's top-left edge.
-- Expose matching evidence and confidence. Never silently choose among materially ambiguous modules.
+- Overlay only the matched target, at its logical Figma size, with its top-left edge aligned to the live target's top-left edge.
+- Expose matching evidence and confidence. Never silently choose among materially ambiguous targets.
 - Perform one grouped automatic UI correction pass unless the user explicitly requests review-only behavior.
 - Keep the implementation semantic. Never replace ordinary UI with a flattened image.
 - Create exactly one temporary overlay source file and one exported Figma design image.
@@ -30,17 +30,23 @@ Keep every comparison-only file under `<project-root>/.figma-overlay-check/`. Ad
 
 ```text
 Task Progress:
-- [ ] Step 1: Resolve the screenshot or selected-DOM input
+- [ ] Step 1: Resolve selected-DOM, screenshot, or default whole-page mode
 - [ ] Step 2: Verify and capture the live DOM target
-- [ ] Step 3: Match and export the complete Figma module node
-- [ ] Step 4: Install and geometrically verify the module overlay
+- [ ] Step 3: Match and export the complete Figma target node
+- [ ] Step 4: Install and geometrically verify the target overlay
 - [ ] Step 5: Run one automatic correction pass and verify it
 - [ ] Step 6: Record cleanup state and leave the overlay active
 ```
 
 ## Step 1: Resolve the target input
 
-Choose exactly one input mode. Prefer an explicit current DOM selection over screenshot inference when both point to the same requested target.
+Choose exactly one input mode with this precedence:
+
+1. An explicitly supplied DOM selection, locator, or selector.
+2. A supplied screenshot.
+3. `full-page` when the user supplied neither.
+
+If the user explicitly refers to a selected node but the host does not expose it, ask for a selector or screenshot. That is a failed DOM-selection input, not permission to silently switch to whole-page mode.
 
 ### Mode A: AI/tool-selected DOM node
 
@@ -72,11 +78,19 @@ Extract matching landmarks before searching:
 
 The screenshot may be slightly over-cropped or under-cropped. It must never be stretched to force a match, used as the overlay image, or copied into application assets. Record `targetInput.mode` as `screenshot`.
 
+### Mode C: Default whole page
+
+Enter this mode automatically only when the user supplied no screenshot, DOM selection, locator, or selector. Do not ask the user to choose between module and page. Record `targetInput.mode` as `full-page`.
+
+Use the requested/current route and state. Identify the page canvas as the stable rendered element that owns the complete page represented by the Figma Frame: normally the application root or its page-level child containing all intended sections and the page background. Do not choose an inner content column merely because it has a convenient width. Set the browser viewport width to the Figma page Frame's logical width before final geometry checks.
+
 ## Step 2: Verify and capture the live target
 
 Run the local page and reproduce the likely route, state, viewport, fonts, and deterministic data. Capture a clean full-page screenshot under `.figma-overlay-check/` and inspect the rendered DOM.
 
 For DOM-selection mode, skip screenshot-to-page search. Resolve the selected target, verify its recorded fingerprint, confirm the selector is unique, and continue at **Target verification** below.
+
+For full-page mode, skip screenshot-to-page search and boundary correction. Resolve the page canvas, verify that it contains the intended complete route content, record its stable selector and page-level landmark fingerprint, and continue at **Target verification** below.
 
 For screenshot mode, locate the screenshot in the page using multiple independent signals:
 
@@ -96,17 +110,20 @@ The final live comparison boundary is the full rectangle of the selected DOM mod
 - Treat the correction as small when the recovered/excluded band is no more than roughly 15% on any edge and the semantic ownership is clear. This is a confidence guide, not a reason to force a match.
 - If the screenshot contains multiple complete modules, omits the distinctive core, crosses unrelated containers substantially, or two candidates remain plausible, show the best candidates and ask the user which module they intended. Do not edit UI at low confidence.
 
-Skip boundary correction in DOM-selection mode because the selected rendered node already defines the requested boundary. Set `boundaryCorrection` to `null` unless a non-rendering selection required the explicitly reported normalization above.
+Skip boundary correction in DOM-selection and full-page modes. Set `boundaryCorrection` to `null` unless a non-rendering DOM selection required the explicitly reported normalization above.
 
 ### Target verification
 
-Refresh once and verify the selector still resolves to the same module with the same landmark content.
+Refresh once and verify the selector still resolves to the same target with the same landmark content.
 
-Capture the target element's complete rendered rectangle as `.figma-overlay-check/normalized-target.png`. In screenshot mode, this boundary-corrected image naturally drops neighboring pixels and restores omitted edges. In DOM-selection mode, it is an exact capture of the selected rendered target. Preserve `user-module.png` separately when screenshot input exists.
+Capture the target element's complete rendered rectangle as `.figma-overlay-check/normalized-target.png`. In screenshot mode, this boundary-corrected image naturally drops neighboring pixels and restores omitted edges. In DOM-selection mode, it is an exact capture of the selected rendered target. In full-page mode, capture the complete page canvas at the Figma Frame viewport width. Preserve `user-module.png` separately when screenshot input exists.
 
-## Step 3: Match the complete Figma module
+## Step 3: Match the complete Figma target
 
-Use Figma MCP `get_metadata` or `get_design_context` on the user-provided Figma file/selection. Search within the relevant page or parent frame; do not export the whole page merely because it contains the module.
+Use Figma MCP `get_metadata` or `get_design_context` on the user-provided Figma file/selection.
+
+- In DOM-selection or screenshot mode, search within the relevant page or parent Frame and export the exact matching module node. Do not export the whole page merely because it contains the module.
+- In full-page mode, match the current route/page landmarks to one complete page-level Frame and export that Frame. Prefer the current Figma selection when it is a page-level Frame. If several page Frames remain equally plausible, show the strongest candidates and ask rather than choosing arbitrarily.
 
 Rank candidate Frame, Component, Instance, or Section nodes using:
 
@@ -116,13 +133,13 @@ Rank candidate Frame, Component, Instance, or Section nodes using:
 - aspect ratio and dimensions, allowing for responsive implementation drift and screenshot scale;
 - proximity to already identified parent page/frame context.
 
-Inspect previews of the strongest candidates when metadata alone is insufficient. Compare candidate previews with the **boundary-corrected complete live module**, not with the raw screenshot perimeter. Select automatically only when one candidate has consistent semantic and visual evidence and clearly outranks alternatives. Otherwise present the top candidates and pause before UI edits.
+Inspect previews of the strongest candidates when metadata alone is insufficient. Compare candidate previews with `normalized-target.png`, not with the raw screenshot perimeter. Select automatically only when one candidate has consistent semantic and visual evidence and clearly outranks alternatives. Otherwise present the top candidates and pause before UI edits.
 
 Export the exact matched node through Figma MCP as `.figma-overlay-check/design.png`. Record its node id, node type, logical width, and logical height. Confirm PNG dimensions with `file` or `sips`, but use the Figma node's logical dimensions for CSS. Figma's 4096 px export cap must not change overlay geometry.
 
-Never export an enclosing page as a substitute for a missing module match. Never use an application screenshot as the design reference.
+In module modes, never export an enclosing page as a substitute for a missing module match. In full-page mode, never export an inner module as a substitute for the page Frame. Never use an application screenshot as the design reference.
 
-## Step 4: Install the module overlay
+## Step 4: Install the target overlay
 
 Create exactly one temporary source file:
 
@@ -130,7 +147,7 @@ Create exactly one temporary source file:
 <project>/.figma-overlay-check/__figma_overlay__.ts
 ```
 
-Keep the page-specific route guard, target selector, module discovery fallback, overlay image, geometry updates, cleanup configuration, and listeners in this file. Load `design.png` through the framework's supported asset mechanism; if necessary, embed it in this temporary file. Do not put it under `src/` or `public/`.
+Keep the route guard, target selector, target verification, overlay image, geometry updates, cleanup configuration, and listeners in this file. Load `design.png` through the framework's supported asset mechanism; if necessary, embed it in this temporary file. Do not put it under `src/` or `public/`.
 
 Inject the bundled panel and page-entry import:
 
@@ -150,19 +167,19 @@ The temporary module must:
 
 1. Guard browser APIs when server evaluation is possible and initialize idempotently after `document.body` and `document.fonts.ready`.
 2. Restrict itself to the target route and state.
-3. Resolve the recorded unique target selector, then verify its landmark text/structure before mounting. If verification fails, keep the overlay hidden and report target loss; do not attach to a different module opportunistically.
+3. Resolve the recorded unique target selector, then verify its landmark text/structure before mounting. If verification fails, keep the overlay hidden and report target loss; do not attach to a different element opportunistically.
 4. Append the overlay root to `document.body` with `position: absolute`, maximum z-index, and `pointer-events: none`.
 5. Set the overlay image width and height to the exact numeric Figma node logical dimensions in CSS pixels, with `max-width: none`. Never derive size from the raw screenshot, PNG, viewport, body, or target element.
-6. Align its document-space left/top to the target module's `getBoundingClientRect()` plus scroll offsets. Do not center it or add margin, padding, or transforms.
+6. Align its document-space left/top to the target's `getBoundingClientRect()` plus scroll offsets. Do not center it or add margin, padding, or transforms.
 7. Recompute position after resize, scroll, route/state changes, and layout changes without scaling the image.
-8. Scope the comparison to the module. The design image itself contains only the matched Figma node; do not dim, rasterize, or cover the rest of the page.
+8. Scope the comparison to the selected target. Module-mode exports contain only the matched module. Full-page exports contain the complete page Frame.
 9. Mount the injected panel exactly once:
 
 ```javascript
 mountFigmaOverlayPanel({
   frameWidth: figmaNodeWidth,
   frameHeight: figmaNodeHeight,
-  overlayTitle: 'Figma Module',
+  overlayTitle: targetInput.mode === 'full-page' ? 'Figma Page' : 'Figma Module',
   overlayImage,
   initialMode: 'opacity',
   initialOpacity: 0.5,
@@ -224,7 +241,7 @@ Use opacity mode for coarse alignment and difference mode for fine geometry, typ
 
 Perform one automatic correction pass:
 
-1. Identify the highest-impact differences **inside the matched module**.
+1. Identify the highest-impact differences inside the matched target.
 2. Edit the relevant application component and styles in one grouped pass.
 3. Refresh, revalidate the target selector and geometry, and check opacity and difference modes.
 4. Stop and return control to the user. Do not calculate a pixel-difference percentage or begin another pass automatically.
@@ -252,9 +269,9 @@ Create `.figma-overlay-check/.figma-overlay-state.json` using cleanup manifest v
   "figmaFrameHeight": 420,
   "figmaNodeId": "123:456",
   "figmaNodeType": "COMPONENT",
-  "targetInput": { "mode": "dom-selection", "provider": "codex" },
-  "targetSelector": "[data-testid=pricing-module]",
-  "targetEvidence": ["heading: Pro plan", "unique selector", "matching three-card layout"],
+  "targetInput": { "mode": "full-page" },
+  "targetSelector": "#__next",
+  "targetEvidence": ["complete route content", "page background", "matching page-level Figma Frame"],
   "boundaryCorrection": null,
   "staticImagePath": "/absolute/project/.figma-overlay-check/design.png",
   "downloadedImagePath": "/absolute/project/.figma-overlay-check/design.png",
@@ -277,7 +294,7 @@ Create `.figma-overlay-check/.figma-overlay-state.json` using cleanup manifest v
 
 All generated paths must resolve inside the canonical overlay directory. Include `user-module.png` in `artifactPaths` only in screenshot mode. `entryImport` must describe exactly one marked side-effect import. Copy `useClientDirective` exactly from `inject-page-entry.mjs`. Read and validate any existing manifest before replacement.
 
-Before handoff, verify panel modes, opacity, metrics, dragging, collapse/restore, and two-step cleanup UI. Confirm the target selector still identifies the same module and no outside page region is covered by the design image.
+Before handoff, verify panel modes, opacity, metrics, dragging, collapse/restore, and two-step cleanup UI. Confirm the target selector still identifies the same target. In module modes, confirm no outside page region is covered; in full-page mode, confirm the overlay covers exactly the page canvas.
 
 At handoff, report:
 
@@ -297,6 +314,8 @@ Ask the user to point out any remaining issue. After final visual confirmation, 
 | Screenshot misses a border or final row | Under-cropped locator | Recover the full DOM/Figma node bounds |
 | Tool reports a selected node but no selection context is available | Host selection is not exposed to the agent | Ask for a stable selector or screenshot |
 | Source-selected component renders more than once | Source location is not an instance identity | Use the inspected browser instance or ask which route/instance is intended |
+| No screenshot or selected target was supplied | No module target was requested | Enter full-page mode automatically |
+| Whole-page match selects an inner content column | Page canvas ownership was inferred from width alone | Use the application/page root that owns all sections and background |
 | Two repeated cards look identical | Candidate is ambiguous | Use text, parent hierarchy, route/state, and Figma ancestry; ask if still tied |
 | Overlay fits only after scaling | Viewport/state mismatch or real size drift | Reproduce design context; never scale to hide the discrepancy |
 | Text ghosts drift line by line | Browser line-height differs | Set measured line-height explicitly |
@@ -304,12 +323,13 @@ Ask the user to point out any remaining issue. After final visual confirmation, 
 
 ## Rules
 
-- Compare one semantic module at a time.
-- Accept either screenshot input or a DOM node selected through Cursor, Codex, browser tooling, or another AI host.
+- Compare one explicit module target at a time, or one whole page in fallback mode.
+- Accept screenshot input or a DOM node selected through Cursor, Codex, browser tooling, or another AI host; default to whole-page comparison only when neither is supplied.
 - In DOM-selection mode, the selected rendered element is authoritative; derive a refresh-safe selector and fingerprint without requiring a screenshot.
 - In screenshot mode, the screenshot is a locator; the complete DOM element and complete Figma node define the final boundaries.
+- In full-page mode, use the complete page canvas and corresponding page-level Figma Frame at the Frame's logical viewport width.
 - Automatically correct only small, well-supported crop errors. Do not guess across ambiguous or unrelated regions.
-- Export the matched module node, never the whole page as a convenience fallback.
+- Export the matched module node in module modes and the matched page Frame in full-page mode; never cross those scopes as a convenience fallback.
 - Render at exact Figma logical size and align exact top-left edges; never stretch, center, or fit-to-target.
 - Verify overlay size and edge deltas numerically before comparison.
 - Keep every comparison artifact under `.figma-overlay-check/` and keep exactly one temporary source file.
