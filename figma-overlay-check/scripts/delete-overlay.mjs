@@ -18,8 +18,14 @@ try {
   const state = validateManifest(projectRoot, overlayDirectory);
   removeMarkedEntryChanges(state.entryPath, state.entryImport, state.useClientDirective);
   validateOverlayDirectory(overlayDirectory);
+  // Mock data lives inside the overlay directory, so removing the directory removes it too.
   fs.rmSync(overlayDirectory, { recursive: true, force: false });
-  console.log(JSON.stringify({ ok: true, entryPath: state.entryPath, overlayDirectory }));
+  console.log(JSON.stringify({
+    ok: true,
+    entryPath: state.entryPath,
+    overlayDirectory,
+    mockDataRemoved: state.mockDataPath,
+  }));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
@@ -68,6 +74,15 @@ function validateManifest(projectRoot, overlayDirectory) {
   if (!Array.isArray(manifest.artifactPaths)) throw new Error('artifactPaths must be an array');
   manifest.artifactPaths.forEach((value, index) => validateGeneratedPath(value, overlayDirectory, `artifactPaths[${index}]`));
 
+  const mockData = manifest.mockData ?? null;
+  let mockDataPath = null;
+  if (mockData !== null) {
+    if (typeof mockData !== 'object' || Array.isArray(mockData)) throw new Error('mockData must be an object or null');
+    validateGeneratedPath(mockData.sourcePath, overlayDirectory, 'mockData.sourcePath');
+    mockDataPath = path.resolve(mockData.sourcePath);
+    if (mockDataPath === overlayDirectory) throw new Error('mockData.sourcePath must be a file inside .figma-overlay-check');
+  }
+
   const entryImport = manifest.entryImport;
   if (!entryImport || entryImport.startMarker !== 'FIGMA_OVERLAY_START' || entryImport.endMarker !== 'FIGMA_OVERLAY_END') {
     throw new Error('valid entryImport markers are required');
@@ -87,7 +102,7 @@ function validateManifest(projectRoot, overlayDirectory) {
     useClientDirective.startMarker !== 'FIGMA_OVERLAY_USE_CLIENT_START' ||
     useClientDirective.endMarker !== 'FIGMA_OVERLAY_USE_CLIENT_END'
   )) throw new Error('invalid use-client directive metadata');
-  return { entryImport, entryPath, useClientDirective };
+  return { entryImport, entryPath, useClientDirective, mockDataPath };
 }
 
 function findMarkedRange(lines, startMarker, endMarker, label) {

@@ -29,6 +29,9 @@ Selected DOM node ─┐
 Module screenshot ─┼─> Resolve live target ─> Match exact Figma node
 No target supplied ┘                         │
                                              v
+                            Mock Figma content if the copy differs
+                                             │
+                                             v
                                   Install aligned overlay
                                              │
                                              v
@@ -45,10 +48,11 @@ The complete workflow is:
 2. Run the local app at the correct route, state, viewport, fonts, and deterministic data.
 3. Resolve one stable DOM target and record a selector plus structural landmarks that still work after refresh.
 4. Match the target to the exact Figma Frame, Component, Instance, or Section.
-5. Export that Figma node as `design.png` and align it over the live target without scaling it to hide implementation differences.
-6. Verify the overlay size and top-left alignment numerically.
-7. Compare the implementation in the browser and perform one grouped automatic UI correction pass unless review-only behavior was requested.
-8. Leave the overlay active so the user can review it, switch to another target, or explicitly tell the AI to delete it.
+5. Compare the live target's copy with the Figma node's text layers; when they differ, temporarily mock the Figma content so the page renders what the design shows.
+6. Export that Figma node as `design.png` and align it over the live target without scaling it to hide implementation differences.
+7. Verify the overlay size and top-left alignment numerically.
+8. Compare the implementation in the browser and perform one grouped automatic UI correction pass unless review-only behavior was requested.
+9. Leave the overlay active so the user can review it, switch to another target, or explicitly tell the AI to delete it; the mock data is deleted with it.
 
 ## Target input modes
 
@@ -93,6 +97,26 @@ Module modes export only the matching module node. Whole-page mode exports the c
 
 The exported PNG's raw pixel dimensions may be capped by Figma, but the overlay always uses the Figma node's logical dimensions for CSS geometry.
 
+## Mocking Figma content when the copy differs
+
+When the page renders different copy than the design, its wrapping, truncation, and dimensions change too, so an overlay would show content differences rather than implementation accuracy. Before overlaying, the AI therefore pairs the text rendered in the live target with the text layers of the Figma node and compares them. Font, size, color, and wrap position are style differences, not copy mismatches.
+
+Nothing is mocked when the copy matches. When it differs, the AI first makes the page render the Figma content, then installs the overlay and compares:
+
+| Where the copy comes from | How it is mocked |
+|---|---|
+| Data returned by a client-side request | The specific request is intercepted, the real response passes through, and only the fields that feed the copy are replaced with the Figma values. |
+| Static copy, server-rendered content, i18n strings, store state | The matching text nodes inside the target are replaced with the Figma text by selector. |
+
+Constraints on the mock:
+
+- All mock data lives in the single file `.figma-overlay-check/__figma_mock__.ts`, loaded by the overlay source. Application source, i18n resources, fixtures, env files, and existing mock servers are never modified.
+- Mock values are taken verbatim from the Figma text layers and change content only, never styles, classes, dimensions, or DOM structure, so real implementation differences stay visible.
+- While a mock is active, the panel's `Target` metric carries a `(mock)` marker.
+- The correction pass never writes mock values into application code. At handoff the AI lists every mocked item with its live and Figma value, so the user can decide whether any of them is a genuine copy defect.
+- A content difference that neither technique can reproduce, such as a server-rendered list with a different item count, is left as is and reported.
+- When the target is switched, the mock data is replaced with the new target's, or removed when the new target's copy already matches.
+
 ## Overlay controls
 
 The browser panel remains fixed near the bottom-right and can be dragged or collapsed. It provides:
@@ -116,7 +140,7 @@ Users speak to the AI naturally; they do not run the bundled scripts themselves.
 | Start with no target | “Check this page against Figma.” | Uses whole-page mode automatically. |
 | Switch modules | Select another node or attach another screenshot, then say “Switch the overlay to this module.” | Keeps the current overlay until the new target is ready, then replaces it and performs one full reload. |
 | Switch to the page | “Switch the overlay to the whole page.” | Replaces the current module target with the page canvas and matching page-level Frame. |
-| Delete | “Delete the overlay.” | Safely removes the temporary overlay import and directory while preserving UI fixes. |
+| Delete | “Delete the overlay.” | Safely removes the temporary overlay import and directory, including the mock data, while preserving UI fixes. |
 
 Switching and deletion are separate instructions. Switching never deletes the current session. Deletion occurs only after an explicit instruction such as “delete the overlay,” “remove the overlay,” “删除叠图,” or “移除叠图.”
 
@@ -145,13 +169,15 @@ node <skill>/scripts/delete-overlay.mjs \
   --project-root=<absolute-project-root>
 ```
 
-The command validates the project root, v4 manifest, generated paths, marked import, and any skill-added `use client` block. It removes only:
+The command validates the project root, v4 manifest, generated paths, mock data path, marked import, and any skill-added `use client` block. It removes only:
 
 - the marked overlay import;
 - a `use client` block only when the skill added and marked it;
-- the exact `.figma-overlay-check/` directory.
+- the exact `.figma-overlay-check/` directory, which contains the mock data file `__figma_mock__.ts`.
 
 It preserves application UI fixes, `.gitignore`, unrelated source, and pre-existing directives. Deletion is rejected while a target switch is incomplete so the project cannot be left in a partially migrated state.
+
+Deleting the overlay always deletes the mock data with it. The command reports the removed mock file in its result. If the manifest records a mock file outside `.figma-overlay-check/`, the command refuses to delete, and the AI must clean the mock out of application source before retrying. After deletion the AI performs one full page reload, confirms that the previously mocked locations show the real copy again, and confirms that project source no longer references `__figma_mock__` or `__figma_overlay__`.
 
 ## What changes in the project
 
@@ -163,6 +189,7 @@ All comparison-only files are isolated from application source:
 ├── .figma-overlay-check/
 │   ├── .figma-overlay-state.json           # session, target, Figma, entry, and deletion metadata
 │   ├── __figma_overlay__.ts                # the single temporary overlay source
+│   ├── __figma_mock__.ts                   # mocked Figma content, only when the copy differed
 │   ├── design.png                          # current exact Figma node export
 │   ├── user-module.png                     # original screenshot, when supplied
 │   ├── normalized-target.png               # complete resolved live target
@@ -219,8 +246,9 @@ Ask: “Check this implementation against Figma.” If no screenshot or DOM targ
 - Overlay geometry is verified numerically before visual comparison.
 - Ambiguous DOM or Figma matches are reported instead of silently guessed.
 - Ordinary UI is never flattened into screenshots, canvas, video, or image-only replacements.
+- When the copy differs from Figma, it is mocked before overlaying; the mock changes content only, lives only inside `.figma-overlay-check/`, and never enters application code.
 - Target switches preserve the previous overlay until the replacement is ready.
-- Deletion requires an explicit conversational instruction and preserves application fixes.
+- Deletion requires an explicit conversational instruction and preserves application fixes; the mock data is deleted together with the overlay.
 
 ## Troubleshooting
 
@@ -233,6 +261,9 @@ Ask: “Check this implementation against Figma.” If no screenshot or DOM targ
 | The overlay aligns only after scaling | The viewport/state is wrong or the implementation has real size drift | Reproduce the intended context; do not scale the overlay to hide the difference. |
 | The previous target remains after switching | HMR retained old overlay state | Perform the required full page reload and verify only one overlay root exists. |
 | Deletion says a switch is in progress | The switch transaction was interrupted | Finish or roll back the switch, restore `switchState: ready`, then retry deletion. |
+| Overlay text differs in wording, not only in position | The live copy differs from the Figma copy | The AI mocks the Figma content first, then compares. |
+| Mocked copy reverts after an interaction | A framework re-render restored the text node | The mock module observes the target and reapplies the replacement. |
+| Mocked copy is still visible after deleting the overlay | HMR kept interception or replacement state in memory | Perform a full page reload and confirm the real copy is back. |
 
 See [SKILL.md](./SKILL.md) for the complete agent execution contract and safety invariants.
 
