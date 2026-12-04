@@ -2,7 +2,7 @@
 
 English | [中文](./README.zh-CN.md)
 
-A collection of reusable Agent Skills for visual QA and email workflows. The repository follows the `SKILL.md`-based Agent Skills structure and can be used by compatible coding agents and automation tools.
+A collection of reusable Agent Skills for visual QA, email workflows, direct translation, and camelCase variable naming. The repository follows the `SKILL.md`-based Agent Skills structure and can be used by compatible coding agents and automation tools.
 
 Each skill has its own documentation, requirements, examples, and safety notes.
 
@@ -15,6 +15,8 @@ Each skill has its own documentation, requirements, examples, and safety notes.
 | [`email-template-compatibility-test`](./email-template-compatibility-test/README.md) | Batch-send local HTML templates to test inboxes and record accepted sends | Codex in-app browser |
 | [`jingdouyun-email-template-replacement`](./jingdouyun-email-template-replacement/README.md) | Replace only the content field of matching Jingdouyun email templates | Logged-in Chrome, `chrome:control-chrome` |
 | [`crm-email-manual-send`](./crm-email-manual-send/README.md) | Match local filenames to CRM templates, send each once, and verify follow-up records | Logged-in CRM Chrome, `chrome:control-chrome` |
+| [`direct-translate`](./direct-translate/README.md) | Translate the given text and return only the translation. Chinese becomes English; any other language becomes Chinese | None |
+| [`camel-variable`](./camel-variable/README.md) | Turn a developer prompt into a camelCase variable name and return only the name | None |
 
 ## Install
 

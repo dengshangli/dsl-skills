@@ -2,7 +2,7 @@
 
 [English](./README.md) | 中文
 
-一组可复用的 Agent Skills，覆盖视觉还原度检查和邮件工作流。仓库采用以 `SKILL.md` 为核心的 Agent Skills 结构，可供兼容的智能编码工具与自动化 Agent 使用。
+一组可复用的 Agent Skills，覆盖视觉还原度检查、邮件工作流、直接翻译和驼峰变量命名。仓库采用以 `SKILL.md` 为核心的 Agent Skills 结构，可供兼容的智能编码工具与自动化 Agent 使用。
 
 每个 Skill 都在自己的目录中维护详细说明、环境要求、调用示例和安全提示。
 
@@ -15,6 +15,8 @@
 | [`email-template-compatibility-test`](./email-template-compatibility-test/README.zh-CN.md) | 将本地 HTML 模板批量发送到测试邮箱并记录服务器接受结果 | Codex 应用内置浏览器 |
 | [`jingdouyun-email-template-replacement`](./jingdouyun-email-template-replacement/README.zh-CN.md) | 只替换筋斗云同名邮件模板的内容字段 | 已登录 Chrome、`chrome:control-chrome` |
 | [`crm-email-manual-send`](./crm-email-manual-send/README.zh-CN.md) | 将本地文件名映射到 CRM 模板，逐封发送并核验跟进记录 | 已登录 CRM 的 Chrome、`chrome:control-chrome` |
+| [`direct-translate`](./direct-translate/README.zh-CN.md) | 只返回译文。中文译成英文，其他语言译成中文 | 无 |
+| [`camel-variable`](./camel-variable/README.zh-CN.md) | 根据提示词只返回符合驼峰式规则的变量名 | 无 |
 
 ## 安装
 

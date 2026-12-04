@@ -1,0 +1,4 @@
+interface:
+  display_name: "Direct Translate"
+  short_description: "Translate Chinese to English and other languages to Chinese"
+  default_prompt: "Use $direct-translate to translate the following text and return only the translation."

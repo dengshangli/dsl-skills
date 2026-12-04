@@ -1,0 +1,4 @@
+interface:
+  display_name: "Camel Variable"
+  short_description: "Turn a prompt into a camelCase variable name"
+  default_prompt: "Use $camel-variable to name a variable from the following prompt and return only the camelCase name."
